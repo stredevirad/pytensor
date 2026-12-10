@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from scipy import linalg as scipy_linalg
 
-from pytensor import function
+from pytensor import function, grad
 from pytensor.configdefaults import config
 from pytensor.tensor.linalg import qr
 from pytensor.tensor.type import tensor
@@ -126,3 +126,23 @@ def test_qr_grad(shape, gradient_test_case, mode, is_complex):
         utt.verify_grad(
             partial(_test_fn, case=gradient_test_case, mode=mode), [a], rng=np.random
         )
+
+
+@pytest.mark.parametrize("shape", [(3, 3), (6, 3), (3, 6)])
+@pytest.mark.parametrize("mode", ["economic", "r"])
+def test_qr_grad_unknown_static_shape(shape, mode):
+    # Without static shapes the gradient picks the m >= n or m < n branch with an ifelse
+    rng = np.random.default_rng(utt.fetch_seed())
+    a = rng.standard_normal(shape).astype(config.floatX)
+    A = tensor("A", dtype=config.floatX, shape=(None, None))
+    A_static = tensor("A_static", dtype=config.floatX, shape=shape)
+
+    def cost(x):
+        out = qr(x, mode=mode)
+        return sum(o.sum() for o in (out if isinstance(out, list | tuple) else [out]))
+
+    fn = function([A, A_static], [grad(cost(A), A), grad(cost(A_static), A_static)])
+    g_unknown, g_static = fn(a, a)
+    np.testing.assert_allclose(
+        g_unknown, g_static, rtol=1e-5 if config.floatX == "float32" else 1e-7
+    )

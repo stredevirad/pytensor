@@ -2,8 +2,8 @@ from typing import Literal, cast
 
 import numpy as np
 
-from pytensor import ifelse
 from pytensor import tensor as pt
+from pytensor.conditional import ifelse
 from pytensor.gradient import DisconnectedType, disconnected_type
 from pytensor.graph import Apply, Op
 from pytensor.raise_op import Assert
@@ -296,7 +296,10 @@ class QR(Op):
             # gradient expression when m >= n
             M = R @ _H(dR) - _H(dQ) @ Q
             K = dQ + Q @ _copyltu(M)
-            A_bar_m_ge_n = _H(solve_triangular(R, _H(K)))
+            # R is square when m >= n. The ifelse below may also evaluate this branch
+            # when m < n, so keep the solve square there too.
+            R_sq = R[:, :m] if shapes_unknown else R
+            A_bar_m_ge_n = _H(solve_triangular(R_sq, _H(K)))
 
             if not shapes_unknown:
                 return [A_bar_m_ge_n]
